@@ -15,7 +15,7 @@ preserving the repository source files and git history.
 
 Removes:
   - .venv/
-  - data/ (SQLite DB, downloaded photos, Facebook persistent profile, screenshots)
+  - data/ (SQLite DB, Ollama models, downloaded photos, Facebook profile & cookies, screenshots)
   - .pytest_cache/, __pycache__/, and *.egg-info/
   - Playwright Chromium browser cache (~/Library/Caches/ms-playwright)
   - Optionally: Ollama models (~/.ollama) and Homebrew ollama package
@@ -125,8 +125,16 @@ safe_rm_rf() {
   fi
 }
 
-# Stop running bot process if any
+# Stop running bot process and its isolated Ollama listener (without touching other Ollama instances like port 11434)
 pkill -f "fb_bot\.main" 2>/dev/null || true
+if command -v lsof >/dev/null 2>&1; then
+  BOT_OLLAMA_PIDS="$(lsof -tiTCP:11435 -sTCP:LISTEN 2>/dev/null || true)"
+  if [[ -n "$BOT_OLLAMA_PIDS" ]]; then
+    echo "[stop] Stopping isolated bot Ollama on :11435..."
+    kill -TERM $BOT_OLLAMA_PIDS 2>/dev/null || true
+  fi
+fi
+rm -f /tmp/fb_bot_ollama.log 2>/dev/null || true
 
 # Remove local repo artifacts (never touching source files, .git, or .env)
 safe_rm_rf "$SCRIPT_DIR/.venv"
@@ -154,9 +162,8 @@ if [[ "$DO_OLLAMA" -eq 0 && "$ASSUME_YES" -eq 0 ]]; then
 fi
 
 if [[ "$DO_OLLAMA" -eq 1 ]]; then
-  echo "[ollama] Stopping any running Ollama processes..."
-  pkill -f "ollama serve" 2>/dev/null || true
-  pkill -x "ollama" 2>/dev/null || true
+  echo "[ollama] Stopping Homebrew Ollama processes (leaving any external/custom Ollama binaries untouched)..."
+  pkill -f "/opt/homebrew/.*ollama" 2>/dev/null || true
 
   safe_rm_rf "$OLLAMA_DIR"
 
